@@ -200,6 +200,11 @@ class MainActivity : Activity() {
             val code = c.responseCode
             if (code >= 500) return none(code, "Mac asleep", "") // sleep() for the page
             if (code != 200) return none(code, "Not here", "")
+            // Cloudflare Access answers the service token with its session cookie. The page's own calls (/api/…) are the
+            // WebView's, which has no headers to show, only cookies: without this one Access sends them to its login and
+            // Lax looks asleep with the Mac awake (2026-11-30). So the WebView gets it here, renewed at every load.
+            c.headerFields.filterKeys { it.equals("Set-Cookie", ignoreCase = true) }.values.flatten()
+                .filter { it.startsWith("CF_Authorization=") }.forEach { CookieManager.getInstance().setCookie(u.toString(), it) }
             val bytes = c.inputStream.use { it.readBytes() }
             if (!cfg.signedByMac(path, bytes, c.getHeaderField("x-lax-page"))) {
                 Log.w("Lax", "refused $path: not signed by your Mac")
