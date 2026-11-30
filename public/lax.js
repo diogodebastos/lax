@@ -811,8 +811,10 @@ function cancelListening() {
 }
 function failListening(code) {
   if (!listening) return;
-  if (code !== 'aborted') showBubble({ id: 'mic', kind: 'error', text: micError(code) });
-  const h = answerHook; answerHook = null; stopListening(true); if (h) renderBubble();
+  const type = code === 'not-allowed' && typing(); // the mic is blocked, but there's a line to type on: an open question keeps waiting for it
+  if (code !== 'aborted') showBubble({ id: 'mic', kind: 'error', text: type ? 'The mic is blocked in this browser: type below instead.' : micError(code) });
+  const h = type ? null : answerHook; if (!type) answerHook = null; stopListening(true); if (h) renderBubble();
+  if (type) sayText.focus();
 }
 // Letting go of a hold: the recognizer delivers its last words, then it's sent (or dropped, if you slid off).
 let releaseTimer = 0;
@@ -932,11 +934,14 @@ addEventListener('keyup', (e) => { if (e.code === 'Space') releaseHold(true); })
 const wakeEl = $('#wake');
 // The app needs no wake tap: audio, full screen and keep-screen-on are native there.
 if (qs.has('awake') || NATIVE) wakeEl.remove();
+else if (KEYS) wakeEl.querySelector('small').textContent = '(unlocks sound)';
 wakeEl.addEventListener('click', async () => {
   wakeEl.remove(); if (shell) eggTapAt = performance.now(); else { sfx([523, 784]); hop(1.4); }
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
   diag('wake');
-  if (SR) {
+  // With a keyboard (a browser on the Mac) waking asks for nothing: you can type, and the browser asks for the mic the
+  // first time you tap or hold Lax to talk. On the phone the mic is asked for here, once, so talking just works after.
+  if (SR && !KEYS) {
     if (!navigator.mediaDevices) diag('gum-missing');
     else navigator.mediaDevices.getUserMedia({ audio: true })
       .then((st) => { diag('gum-ok', { tracks: st.getTracks().length }); st.getTracks().forEach((t) => t.stop()); })
