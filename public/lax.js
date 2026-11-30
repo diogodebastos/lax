@@ -13,7 +13,8 @@ const DEMO = qs.has('demo') && location.pathname.startsWith('/demo');
 if (TOKEN && !DEMO) try { document.cookie = 'lax_paired=1; path=/; max-age=315360000; secure; samesite=lax'; } catch {}
 // Inside the Lax Android app: Android's own speech recognition, TTS and vibration (see android/…/LaxBridge.kt).
 const NATIVE = (() => { try { return window.LaxNative?.isNative() ? window.LaxNative : null; } catch { return null; } })();
-// A keyboard at hand (a browser on the Mac, a laptop): a line to type on, under the terminal (see "typing" below).
+// A keyboard at hand (a browser on the Mac, a laptop): any letter key starts the line under the terminal (see "typing"
+// below). Without one (the app, a phone's browser) the same line is there on the open phone: tap it to type.
 const KEYS = !NATIVE && (qs.has('keys') || !!window.matchMedia?.('(any-pointer: fine)').matches);
 document.body.classList.toggle('keys', KEYS);
 const buzz = (pattern) => (NATIVE ? NATIVE.vibrate(pattern.join(',')) : navigator.vibrate?.(pattern));
@@ -31,8 +32,10 @@ function layoutFor() {
   if (innerHeight >= 300 && innerWidth > innerHeight) return 'side';
   return innerWidth / innerHeight > 1.3 ? 'wide' : 'tall';
 }
+let layout = '';
 function fit() {
-  const l = layoutFor();
+  // While you type on a phone the keyboard may squeeze the page: it keeps the layout it had, so the line stays under your thumbs.
+  const l = layout = (layout && document.activeElement?.id === 'sayText' && !qs.get('layout') ? layout : layoutFor());
   // In the app the page runs under the camera hole: keep the top bar clear of it.
   try { const i = JSON.parse(NATIVE?.insets() || '{}'); document.documentElement.style.setProperty('--inset-top', (i.top || 0) + 'px'); } catch {}
   // 'side' is 'big' turned sideways: same sizes, two halves side by side.
@@ -812,7 +815,7 @@ function cancelListening() {
 function failListening(code) {
   if (!listening) return;
   const type = code === 'not-allowed' && typing(); // the mic is blocked, but there's a line to type on: an open question keeps waiting for it
-  if (code !== 'aborted') showBubble({ id: 'mic', kind: 'error', text: type ? 'The mic is blocked in this browser: type below instead.' : micError(code) });
+  if (code !== 'aborted') showBubble({ id: 'mic', kind: 'error', text: !type ? micError(code) : NATIVE ? `${settings.name} needs the mic. Allow it, or type below instead.` : 'The mic is blocked in this browser: type below instead.' });
   const h = type ? null : answerHook; if (!type) answerHook = null; stopListening(true); if (h) renderBubble();
   if (type) sayText.focus();
 }
@@ -841,25 +844,30 @@ window.laxOnSpeechError = (error) => {
 };
 
 // ---------- typing ----------
-// With a keyboard (a browser on the Mac) there's a line under the terminal: type, Enter sends. It goes where your voice
-// would: the open question once you chose "other", otherwise whoever the open tab is. Any letter key starts it, Esc
-// leaves it. Sent as typed: nothing is "heard", so nothing is corrected.
+// On the open phone and in a browser there's a line under the terminal: type, Enter (the keyboard's "send") sends. It
+// goes where your voice would: the open question once you chose "other", otherwise whoever the open tab is. Sent as
+// typed: nothing is "heard", so nothing is corrected. With a keyboard any letter key starts it and Esc leaves it. On a
+// phone you tap the line: the keyboard comes up and the terminal makes room for it (Lax's half doesn't move), and it
+// goes away once it's sent, or when you tap Lax, which only closes it then: typing never opens the mic.
 const sayEl = $('#say'), sayText = $('#sayText');
-const typing = () => KEYS && document.body.classList.contains('big'); // the cover-screen layouts have no room for it
+const typing = () => document.body.classList.contains('big'); // the cover-screen layouts have no room for it
+const thumbs = () => !KEYS && document.activeElement === sayText; // typing on a phone's own keyboard
+if (!KEYS) { sayText.autocapitalize = 'sentences'; sayText.spellcheck = true; sayText.setAttribute('autocorrect', 'on'); } // the phone's keyboard helps: suggestions, swipe, a capital to start
 function updateSay() {
-  if (NATIVE) return;
   const waiting = bubbles.filter((b) => b.actions || needsYou(b)).length, title = (waiting ? `(${waiting}) ` : '') + settings.name;
-  if (document.title !== title) document.title = title; // a tab in the background: how many things wait for you
+  if (!NATIVE && document.title !== title) document.title = title; // a tab in the background: how many things wait for you
   if (!typing()) return;
-  const to = answerHook ? 'type your answer · esc to cancel' : `type to ${talkingTo() || settings.name}`;
+  const to = answerHook ? (KEYS ? 'type your answer · esc to cancel' : 'type your answer') : `type to ${talkingTo() || settings.name}`;
   if (sayText.placeholder !== to) sayText.placeholder = to;
 }
 sayEl.addEventListener('submit', (e) => {
   e.preventDefault();
-  const text = sayText.value.trim(), h = answerHook; if (!text) return;
+  const text = sayText.value.trim(), h = answerHook; if (!text) { if (!KEYS) sayText.blur(); return; }
   if (!h && voiceBusy) return showBubble({ id: 'busy', kind: 'reply', text: 'Still working on the last one…' }); // your words stay on the line
+  if (!h && macAsleep && !relayHolds) return showBubble({ id: 'asleep', kind: 'reply', text: 'Zzz… I\'m asleep right now. I\'ll wake up on my own.' });
   if (listening || hearing) cancelListening(); // typed while the mic was open: the typed words win
   answerHook = null; sayText.value = ''; NATIVE ? NATIVE.hush() : window.speechSynthesis?.cancel();
+  if (!KEYS) sayText.blur(); // the phone's keyboard goes away with what you sent
   if (h) h(text); else send(text);
 });
 sayText.addEventListener('keydown', (e) => {
@@ -868,9 +876,29 @@ sayText.addEventListener('keydown', (e) => {
   sayText.blur();
 });
 addEventListener('keydown', (e) => { // just start typing: the letter lands on the line (space stays hold-to-talk)
-  if (!typing() || EGG || e.target !== document.body || e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!KEYS || !typing() || EGG || e.target !== document.body || e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
   if (document.querySelector('#wake') || document.querySelector('#life.open')) return;
   sayText.focus();
+});
+// The phone's keyboard covers the bottom of the page: the app says how tall it is (laxOnKeyboard, CSS px), a browser
+// shows it as a shorter visual viewport. The terminal's half gives up that much, so the line sits on the keyboard.
+let kbApp = 0, kbUp = false;
+function keyboard() {
+  const vv = window.visualViewport, seen = vv ? innerHeight - vv.height : 0, px = Math.round(Math.max(kbApp, seen, 0));
+  const up = px > 60, on = up && thumbs();
+  document.body.classList.toggle('kb', on); document.body.style.setProperty('--kb', (on ? px : 0) + 'px');
+  if (on) { scrollTo(0, 0); const t = $('#term'); t.scrollTop = t.scrollHeight; }
+  if (kbUp && !up && thumbs()) sayText.blur(); // closed with the phone's back key: the line lets go too
+  kbUp = up;
+}
+// The send button, and the tabs (who it goes to), are tapped without the line letting go of the keyboard.
+for (const el of [sayEl.querySelector('button'), $('#chips')]) el.addEventListener('mousedown', (e) => { if (thumbs()) e.preventDefault(); });
+window.laxOnKeyboard = (px) => { kbApp = +px || 0; keyboard(); };
+window.visualViewport?.addEventListener('resize', keyboard);
+sayText.addEventListener('focus', keyboard);
+sayText.addEventListener('blur', () => {
+  if (!KEYS && answerHook) { answerHook = null; renderBubble(); } // left without sending: the question has its buttons back
+  keyboard(); fit();
 });
 // Typing fallback: same destination as voice (the open question, or your session).
 function typeInstead() {
@@ -908,6 +936,7 @@ const topEl = $('#top');
   const inside = (e) => { const r = topEl.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
   topEl.addEventListener('pointerdown', (e) => {
     if (e.target.closest('#hud, #bubble') || wakeEl.isConnected || lifeEl.classList.contains('open')) return;
+    if (thumbs()) { sayText.blur(); return; } // typing on the phone: a tap on Lax closes the keyboard, it never opens the mic
     if (EGG) { eggTapAt = performance.now(); return; }
     if (shell) eggTapAt = performance.now();
     try { topEl.setPointerCapture(e.pointerId); } catch {}

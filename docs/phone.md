@@ -18,6 +18,15 @@ When the phone isn't next to you, `lax open` (or `npm run open` in the repo) ope
 2. Tap "wake", then tap Lax to talk. (Through your own domain, Access asks for your email and a PIN the first time.)
 3. The Android app adds a background link, approvals that wake the phone, and the Flip's cover screen: [android/README.md](../android/README.md).
 
+### Typing, when you can't talk
+
+With the phone open there is a line under the terminal, the same one as in a browser on the Mac. Tap it: the keyboard comes up, the terminal makes room and Lax's half stays where it is. The keyboard's **send** (or **▶**) sends what you typed, to Lax or to the session whose tab is open (you can change tab while you type), and the keyboard goes away. On a question, **✎ other** takes the answer you type; closing the keyboard gives the question its buttons back.
+
+- Typing never opens the mic: while the keyboard is up, a tap on Lax only closes it.
+- The phone's keyboard helps as usual (suggestions, swipe, a capital to start); what you type is sent as typed, nothing is "corrected" by Lax.
+- Not on the cover screen: a keyboard would leave no room for anything else there. Folded, it is voice and the buttons.
+- In the app the keyboard's height comes from Android (app 0.3.2); in a phone's browser, from the browser.
+
 ### Hearing: Whisper on the Mac
 
 The app records you itself and feeds the same audio to Android's recognizer (Android 13+), so your words still show live and it still decides when you're done. Then the recording goes to the Mac (`/api/hear`) and Whisper (whisper.cpp, the `small` model) writes it down, with your names as its prompt; the vocabulary's fixes apply on top. It's better on names and Portuguese: "come eat and push" becomes "commit and push".
