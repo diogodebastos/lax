@@ -38,7 +38,7 @@ npm run setup
 
 Setup is a Claude Code conversation: Lax sets itself up with you, one step at a time, and only asks practical things (which folder your projects are in, yes or no). It wires itself into Claude Code, starts in the background, deploys a small relay to your own Cloudflare account so your phone can reach it, and shows a QR code to pair the phone. Your Lax is born fresh: it knows nothing about you, and asks the personal things itself, later. From clone to talking takes about four minutes.
 
-**Try it on the Mac first:** "open Lax" on the pairing page (`http://localhost:7777/pair`) works in Chrome with no phone and no Cloudflare. Hold space to talk. Add the phone any time with `node scripts/setup.mjs relay`.
+**Try it on the Mac first:** "open Lax" on the pairing page (`http://localhost:7777/pair`) works in Chrome with no phone and no Cloudflare. Hold space to talk, or type on the line under the terminal. `lax open` gets you there in one step. Add the phone any time with `node scripts/setup.mjs relay`.
 
 **The Android app** is optional. It adds a background link, approvals that wake the phone, and the cover screen. It's built from your clone, so your Lax can change it too: [android/README.md](android/README.md).
 
@@ -88,6 +88,7 @@ npm run logs           # what Lax is doing, live
 npm run rotate-token   # a new token: old links stop working, pair the phone again
 lax                    # Claude Code that hears you through Lax (any folder, the same flags as claude)
 lax watch              # follow what Lax sees: your sessions, and the commands Lax itself runs
+lax open               # Lax in a browser on this Mac, for when the phone isn't next to you
 ```
 
 ## Read more

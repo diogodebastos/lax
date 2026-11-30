@@ -13,6 +13,9 @@ const DEMO = qs.has('demo') && location.pathname.startsWith('/demo');
 if (TOKEN && !DEMO) try { document.cookie = 'lax_paired=1; path=/; max-age=315360000; secure; samesite=lax'; } catch {}
 // Inside the Lax Android app: Android's own speech recognition, TTS and vibration (see android/…/LaxBridge.kt).
 const NATIVE = (() => { try { return window.LaxNative?.isNative() ? window.LaxNative : null; } catch { return null; } })();
+// A keyboard at hand (a browser on the Mac, a laptop): a line to type on, under the terminal (see "typing" below).
+const KEYS = !NATIVE && (qs.has('keys') || !!window.matchMedia?.('(any-pointer: fine)').matches);
+document.body.classList.toggle('keys', KEYS);
 const buzz = (pattern) => (NATIVE ? NATIVE.vibrate(pattern.join(',')) : navigator.vibrate?.(pattern));
 
 const $ = (s) => document.querySelector(s);
@@ -510,6 +513,7 @@ function renderBubble() {
   const pool = cover() ? here.filter(needsYou) : here;
   const b = pool.find((x) => x.kind === 'listening') || pool.find((x) => x.sticky) || pool[pool.length - 1]; // your words while talking win
   document.body.classList.toggle('solo', cover() && !b); // nothing needs you: Lax has the whole strip
+  updateSay(); // a browser tab: its typing line, and how many things wait for you in the tab's title
   renderCaption(here, now);
   elB.dataset.away = '';
   if (!b && away) { // another tab needs you: say which, no buttons; tapping it opens that tab
@@ -549,7 +553,7 @@ function renderBubble() {
   elB.querySelector('.text').textContent = q.question;
   elB.querySelector('.choices').innerHTML = (q.options || []).map((o, i) =>
     `<button class="opt${b.picked.includes(o.label) ? ' on' : ''}" data-i="${i}">${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ''}</button>`).join('')
-    + `<div class="row">${q.multiSelect ? '<button class="send">send ▶</button>' : ''}<button class="other">${answerHook ? '🎙 listening…' : '🎙 other'}</button><button class="pass">⌨ terminal</button></div>`;
+    + `<div class="row">${q.multiSelect ? '<button class="send">send ▶</button>' : ''}<button class="other">${typing() ? (answerHook ? '✎ type it below' : '✎ other') : answerHook ? '🎙 listening…' : '🎙 other'}</button><button class="pass">⌨ terminal</button></div>`;
 }
 // The cover screen's ground line: what Lax heard while you talk, then the first sentence of what it said, for 8s.
 // Captions are a setting; mic and network errors always show, since nothing else would tell you.
@@ -619,7 +623,7 @@ elB.addEventListener('click', (e) => {
       if (!q.multiSelect) return answerQuestion(b, label);
       b.picked = b.picked.includes(label) ? b.picked.filter((l) => l !== label) : [...b.picked, label]; renderBubble();
     } else if (t.matches('.send') && b.picked.length) answerQuestion(b, b.picked.join(', '));
-    else if (t.matches('.other')) { answerHook = (text) => answerQuestion(b, text); renderBubble(); startListening(); }
+    else if (t.matches('.other')) { answerHook = (text) => answerQuestion(b, text); renderBubble(); if (typing()) sayText.focus(); else startListening(); } // with a keyboard: type it (or tap Lax and say it)
     else if (t.matches('.pass')) { clearBubble(id); if (!DEMO) api('/api/decide', { id, decision: 'pass' }); }
   }
   // A bubble with more to show (e.g. what Lax learned): the first tap opens it, the next closes it.
@@ -834,8 +838,41 @@ window.laxOnSpeechError = (error) => {
   failListening(error);
 };
 
+// ---------- typing ----------
+// With a keyboard (a browser on the Mac) there's a line under the terminal: type, Enter sends. It goes where your voice
+// would: the open question once you chose "other", otherwise whoever the open tab is. Any letter key starts it, Esc
+// leaves it. Sent as typed: nothing is "heard", so nothing is corrected.
+const sayEl = $('#say'), sayText = $('#sayText');
+const typing = () => KEYS && document.body.classList.contains('big'); // the cover-screen layouts have no room for it
+function updateSay() {
+  if (NATIVE) return;
+  const waiting = bubbles.filter((b) => b.actions || needsYou(b)).length, title = (waiting ? `(${waiting}) ` : '') + settings.name;
+  if (document.title !== title) document.title = title; // a tab in the background: how many things wait for you
+  if (!typing()) return;
+  const to = answerHook ? 'type your answer · esc to cancel' : `type to ${talkingTo() || settings.name}`;
+  if (sayText.placeholder !== to) sayText.placeholder = to;
+}
+sayEl.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = sayText.value.trim(), h = answerHook; if (!text) return;
+  if (!h && voiceBusy) return showBubble({ id: 'busy', kind: 'reply', text: 'Still working on the last one…' }); // your words stay on the line
+  if (listening || hearing) cancelListening(); // typed while the mic was open: the typed words win
+  answerHook = null; sayText.value = ''; NATIVE ? NATIVE.hush() : window.speechSynthesis?.cancel();
+  if (h) h(text); else send(text);
+});
+sayText.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (answerHook) { answerHook = null; renderBubble(); }
+  sayText.blur();
+});
+addEventListener('keydown', (e) => { // just start typing: the letter lands on the line (space stays hold-to-talk)
+  if (!typing() || EGG || e.target !== document.body || e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.querySelector('#wake') || document.querySelector('#life.open')) return;
+  sayText.focus();
+});
 // Typing fallback: same destination as voice (the open question, or your session).
 function typeInstead() {
+  if (typing()) return sayText.focus(); // the line under the terminal; an open question keeps waiting for it
   const h = answerHook; answerHook = null;
   const text = prompt(h ? 'Your answer:' : 'Talk to Lax:');
   if (text?.trim()) (h ? h(text.trim()) : send(text.trim())); else if (h) renderBubble();

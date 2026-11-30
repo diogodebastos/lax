@@ -17,6 +17,8 @@ import { ACTIONS, screenMode } from '../lib/actions.mjs';
 import { laxArgs } from '../lib/args.mjs';
 
 // `lax watch`: follow what Lax sees, in this terminal (bin/lax-watch.mjs). Nothing else starts.
+// `lax open`: Lax in a browser on this Mac (bin/lax-open.mjs). It opens the page and ends.
+if (process.argv[2] === 'open') await import('./lax-open.mjs');
 if (process.argv[2] === 'watch') { process.argv.splice(2, 1); await import('./lax-watch.mjs'); } // runs until ctrl-c
 
 const CLAUDE = process.env.LAX_CLAUDE || 'claude';
