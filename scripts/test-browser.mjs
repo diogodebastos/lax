@@ -62,9 +62,20 @@ else {
   const js = async (expr) => (await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result?.value;
   const type = async (text) => { for (const ch of text) await cdp('Input.dispatchKeyEvent', { type: 'char', text: ch }); };
   const key = async (k, code) => { for (const t of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type: t, key: k, code: k, windowsVirtualKeyCode: code, ...(t === 'keyDown' && k === 'Enter' && { text: '\r' }) }); };
+  const click = async (sel) => { const at = await js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    for (const t of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type: t, ...at, button: 'left', clickCount: 1 }); };
   await cdp('Runtime.enable'); await cdp('Page.enable');
-  await cdp('Page.navigate', { url: `${link}&awake` });
+  // What would open a pop-up is counted instead: the browser's mic permission (getUserMedia, speech recognition) and prompt().
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.asked = { mic: 0, speech: 0, prompt: 0 };
+    if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = () => { asked.mic++; return Promise.reject(new DOMException('counted', 'NotAllowedError')); };
+    for (const k of ['SpeechRecognition', 'webkitSpeechRecognition']) if (window[k]) window[k].prototype.start = function () { asked.speech++; };
+    window.prompt = () => { asked.prompt++; return null; };` });
+  const popups = () => js(`JSON.stringify(asked)`), NONE = '{"mic":0,"speech":0,"prompt":0}';
+  await cdp('Page.navigate', { url: link }); // as `lax open` hands it over: "tap to wake" first
 
+  check('waking it promises sound, not the mic', await until(() => js(`typeof sayText !== 'undefined' && document.querySelector('#wake small')?.textContent === '(unlocks sound)'`)), await js(`document.querySelector('#wake')?.textContent`));
+  await click('#wake');
+  check('…and asks the browser for nothing', await until(() => js(`!document.querySelector('#wake')`)) && await popups() === NONE, await popups());
   check('the tab links to Lax and shows it awake', await until(() => js(`typeof linkedOnce !== 'undefined' && linkedOnce && !macAsleep && !document.querySelector('#wake')`)));
   check('…the token leaves the address bar', await js(`location.search`) === '' || !(await js(`location.href`)).includes(TOKEN));
   check('…with a line to type on under the terminal', await js(`(() => { const r = document.querySelector('#say').getBoundingClientRect(), t = document.querySelector('#term').getBoundingClientRect();
@@ -102,6 +113,18 @@ else {
   check('Esc cancels "other"', await js(`answerHook === null && document.activeElement.id !== 'sayText' && /other/.test(document.querySelector('#bubble .other').textContent)`));
   await js(`document.querySelectorAll('#bubble .opt')[0].click()`);
   check('…and a click still answers', (await asked3).answer === 'Yes');
+
+  // All of that without a pop-up. The mic is asked for when you tap Lax to talk, and only then; blocked, the line takes over.
+  check('typing and answering never asked for the mic, nor opened a dialog', await popups() === NONE, await popups());
+  const hasSpeech = await js(`!!SR`);
+  if (!hasSpeech) console.log('· this Chrome has no speech recognition: tapping Lax was not driven');
+  else {
+    await click('#stage');
+    check('a tap on Lax is what asks for the mic', await until(() => js(`listening && asked.speech === 1 && asked.mic === 0 && asked.prompt === 0`)), await popups());
+    await js(`rec.onerror({ error: 'not-allowed' })`);
+    check('the mic blocked → it says so and the line takes over, no dialog', await js(`!listening && document.activeElement.id === 'sayText' && asked.prompt === 0 && /type below/.test(document.querySelector('#bubble .text').textContent)`), await js(`document.querySelector('#bubble .text').textContent`));
+    await js(`sayText.blur()`);
+  }
 
   // The phone's sizes keep the phone's page: no line on the cover screen, none without a keyboard.
   await cdp('Emulation.setDeviceMetricsOverride', { width: 512, height: 260, deviceScaleFactor: 1, mobile: false }); await sleep(300);
