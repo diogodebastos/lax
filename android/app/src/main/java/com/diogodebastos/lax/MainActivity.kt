@@ -63,6 +63,8 @@ class MainActivity : Activity() {
     }
 
     private lateinit var web: WebView
+    /** The on-screen keyboard's height over the page, in px (0: not showing). */
+    private var keyboard = 0
     private lateinit var bridge: LaxBridge
     private val main = Handler(Looper.getMainLooper())
 
@@ -93,6 +95,14 @@ class MainActivity : Activity() {
                 if (c != null) put("top", c.safeInsetTop / d).put("left", c.safeInsetLeft / d)
                     .put("right", c.safeInsetRight / d).put("bottom", c.safeInsetBottom / d)
             }.toString()
+            // Typing: the keyboard comes up over the page (edge to edge, nothing is resized), so the page is told how
+            // tall it is and lifts its typing line onto it (laxOnKeyboard, CSS px; 0 when it goes away).
+            val ime = insets.getInsets(WindowInsets.Type.ime()).bottom
+            if (ime != keyboard) {
+                keyboard = ime
+                web.evaluateJavascript("window.laxOnKeyboard && laxOnKeyboard(${Math.round(ime / d)})", null)
+                if (ime == 0) immersive() // the bars the keyboard brought with it go away again
+            }
             v.onApplyWindowInsets(insets)
         }
         immersive()

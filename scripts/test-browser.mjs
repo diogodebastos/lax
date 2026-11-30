@@ -1,6 +1,7 @@
 // Lax in a browser on the Mac, for when the phone isn't next to you. On a PRIVATE Lax (own port, temp home):
 // `lax open` hands the paired link to the browser and never prints the token; a tab counts as you being reachable;
 // and, in a headless Chrome when there is one, a question is answered by a click or by typing, and typing reaches Lax.
+// Then the same page as the Android app shows it on the open phone (touch, no keyboard at hand): tap the line and type.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,7 +43,7 @@ check('lax open hands the browser the paired link', open.code === 0 && link === 
 check('…and never prints the token', !!open.out && !open.out.includes(TOKEN), open.out);
 
 const page = await (await fetch(link.replace('localhost', '127.0.0.1'))).text(), js = fs.readFileSync(path.join(ROOT, 'public', 'lax.js'), 'utf8');
-check('the page has a line to type on, kept out of the app', /<form id="say">.*<input[^>]* id="sayText"/.test(page) && /body\.big\.keys #say \{ display:flex/.test(page) && /const KEYS = !NATIVE &&/.test(js));
+check('the page has a line to type on, on the open phone and in a browser', /<form id="say">.*<input[^>]* id="sayText"/.test(page) && /body\.big #say \{ display:flex/.test(page) && /const KEYS = !NATIVE &&/.test(js));
 
 // A tab on the Mac is somewhere to ask: with none, a job's question comes straight back; with one, it is shown there.
 check('no tab, no phone → no answer, and why', /no phone is connected/.test((await askPhone('Ship?', { url: LAX, token: TOKEN })).none || ''));
@@ -69,7 +70,11 @@ else {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.asked = { mic: 0, speech: 0, prompt: 0 };
     if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = () => { asked.mic++; return Promise.reject(new DOMException('counted', 'NotAllowedError')); };
     for (const k of ['SpeechRecognition', 'webkitSpeechRecognition']) if (window[k]) window[k].prototype.start = function () { asked.speech++; };
-    window.prompt = () => { asked.prompt++; return null; };` });
+    window.prompt = () => { asked.prompt++; return null; };
+    // ?app: the page as the Android app shows it. Its bridge (LaxBridge.kt) is stood in for, and every call to it counted.
+    if (new URLSearchParams(location.search).has('app')) { window.nativeCalls = {};
+      const says = { isNative: true, insets: '{}', recall: '', takeAudio: '', nightMode: true };
+      window.LaxNative = new Proxy({}, { get: (_, k) => (...a) => { nativeCalls[k] = (nativeCalls[k] || 0) + 1; return says[k]; } }); }` });
   const popups = () => js(`JSON.stringify(asked)`), NONE = '{"mic":0,"speech":0,"prompt":0}';
   await cdp('Page.navigate', { url: link }); // as `lax open` hands it over: "tap to wake" first
 
@@ -130,6 +135,65 @@ else {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 512, height: 260, deviceScaleFactor: 1, mobile: false }); await sleep(300);
   check('no line on the cover screen', await js(`getComputedStyle(document.querySelector('#say')).display`) === 'none');
   check('nothing broke on the page', errors.length === 0, errors.join(' | '));
+
+  // ---- The Android app, phone open (the Flip's inner screen): touch, no keyboard at hand. The same line, tapped. ----
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 880, deviceScaleFactor: 3, mobile: true });
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await cdp('Page.navigate', { url: `http://localhost:${PORT}/?app` });
+  const tap = async (sel) => { const at = await js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] }); await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(120); };
+  const mic = () => js(`(nativeCalls.listenFor || 0) + (nativeCalls.listen || 0)`);
+  const rects = () => js(`(() => { const q = (s) => document.querySelector(s).getBoundingClientRect(), s = q('#say'), t = q('#top'), m = q('#term');
+    return { say: [Math.round(s.top), Math.round(s.bottom)], top: [Math.round(t.top), Math.round(t.bottom)], term: Math.round(m.height), h: innerHeight }; })()`);
+  check('in the app, phone open: awake without a tap, and no keyboard assumed', await until(() => js(`typeof linkedOnce !== 'undefined' && linkedOnce && !!NATIVE && !KEYS && !document.querySelector('#wake') && document.body.classList.contains('big')`)), await js(`document.body.className`));
+  await js(`{ const real = api; api = (p, b) => p === '/api/talk' ? (window.typed = b, Promise.resolve({ ok: true })) : real(p, b); 0 }`);
+  const before = await rects();
+  check('…the line to type on is there, under the terminal, with a send button', await js(`(() => { const f = getComputedStyle(document.querySelector('#say')), b = document.querySelector('#say button').getBoundingClientRect(), r = document.querySelector('#say').getBoundingClientRect();
+    return f.display === 'flex' && r.height >= 40 && r.bottom <= innerHeight && b.width > 20 && r.top >= document.querySelector('#term').getBoundingClientRect().bottom - 1; })()`), JSON.stringify(before));
+  check('…big enough that the phone doesn\'t zoom in on it, and its keyboard helps', await js(`parseFloat(getComputedStyle(sayText).fontSize) >= 16 && sayText.autocapitalize === 'sentences' && sayText.spellcheck && sayText.enterKeyHint === 'send'`));
+  await tap('#sayText');
+  check('a tap on the line starts it, not the mic', await js(`document.activeElement.id === 'sayText' && !listening`) && await mic() === 0);
+  await js(`laxOnKeyboard(310)`); // what the app reports when Android's keyboard is up (MainActivity.kt)
+  const up = await rects();
+  check('the keyboard comes up: the line sits on it, Lax\'s half stays put', up.say[1] === 880 - 310 && up.top.join() === before.top.join() && up.term > 20 && await js(`document.body.classList.contains('big') && document.body.classList.contains('kb')`), JSON.stringify(up));
+  await type('On my way'); await key('Enter', 13);
+  check('the keyboard\'s send sends it to Lax as typed', await until(() => js(`window.typed && window.typed.text === 'On my way' && window.typed.voice === false && window.typed.target === 'background' && sayText.value === ''`)), await js(`JSON.stringify(window.typed || null)`));
+  check('…and the line lets go, so the keyboard closes', await js(`document.activeElement.id !== 'sayText' && !document.body.classList.contains('kb')`));
+  await js(`laxOnKeyboard(0)`);
+  check('…and the page is as it was', JSON.stringify(await rects()) === JSON.stringify(before), JSON.stringify(await rects()));
+
+  // Lax is right above the line: while you type, a tap on it only closes the keyboard.
+  await tap('#sayText'); await js(`laxOnKeyboard(310)`); await type('never mind');
+  await tap('#stage');
+  check('typing, a tap on Lax closes the keyboard and opens no mic', await js(`document.activeElement.id !== 'sayText' && !listening && sayText.value === 'never mind'`) && await mic() === 0, String(await mic()));
+  await js(`laxOnKeyboard(0); sayText.value = ''`);
+  await tap('#stage');
+  check('…the next tap talks, as before', await until(() => js(`listening`)) && await mic() === 1, String(await mic()));
+  await js(`cancelListening()`);
+
+  // A question: "other" is typed here too, sent with the line's own button.
+  const asked4 = askPhone('Which flight?', { url: LAX, token: TOKEN, options: ['Morning', 'Evening'] });
+  await until(() => js(`document.querySelector('#bubble').classList.contains('question') && /Which flight/.test(document.querySelector('#bubble .text').textContent)`));
+  await tap('#bubble .other');
+  check('in the app "other" asks for it on the line, without the mic', await js(`document.activeElement.id === 'sayText' && !listening && sayText.placeholder === 'type your answer'`) && await mic() === 1, await js(`document.activeElement.id + ':' + sayText.placeholder`));
+  await js(`laxOnKeyboard(310)`); await type('The one at noon'); await tap('#say button');
+  check('what you type is the answer', (await asked4).answer === 'The one at noon');
+  check('…it did not go to Lax as talk, and the keyboard closes', await js(`window.typed.text === 'On my way' && document.activeElement.id !== 'sayText'`));
+  await js(`laxOnKeyboard(0)`);
+
+  // The phone's back key closes the keyboard: the question has its buttons back.
+  const asked5 = askPhone('Book it?', { url: LAX, token: TOKEN });
+  await until(() => js(`/Book it/.test(document.querySelector('#bubble .text').textContent)`));
+  await tap('#bubble .other'); await js(`laxOnKeyboard(310)`); await js(`laxOnKeyboard(0)`);
+  check('closing the keyboard cancels "other"', await js(`answerHook === null && document.activeElement.id !== 'sayText' && /other/.test(document.querySelector('#bubble .other').textContent)`));
+  await tap('#bubble .opt');
+  check('…and a tap still answers', (await asked5).answer === 'Yes');
+  check('typing in the app never opened the mic, nor a dialog', await popups() === NONE && await mic() === 1, await popups());
+
+  // Folded: the cover screen has no room for a keyboard. It keeps voice and its buttons.
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 512, height: 260, deviceScaleFactor: 1, mobile: true }); await sleep(300);
+  check('no line on the app\'s cover screen', await js(`getComputedStyle(document.querySelector('#say')).display === 'none' && document.body.classList.contains('wide')`));
+  check('nothing broke on the app\'s page', errors.length === 0, errors.join(' | '));
   ws.close();
 }
 

@@ -107,8 +107,12 @@
   /* The open tab's status, under the terminal: mode · context · model · working/idle. */
   #status { display:none; } body.big #status.on { display:block; padding:3px 14px 4px; border-top:1px dashed var(--line2); color:var(--dim); font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #status .hot { color:var(--amber); } #status .full { color:var(--red); } #status .plan { color:var(--blue); } #status .auto { color:var(--amber); }
-  /* A keyboard at hand (a browser on the Mac): a line to type on, under the terminal. Enter sends. Never in the app. */
-  #say { display:none; } body.big.keys #say { display:flex; align-items:center; gap:8px; padding:4px 14px 5px; border-top:1px dashed var(--line2); font-size:20px; color:var(--green); }
+  /* A line to type on, under the terminal, on the open phone and in a browser (not on the cover screen). Enter sends.
+     Without a keyboard at hand it is a taller target with a send button, and the phone's keyboard pushes it up (--kb). */
+  #say { display:none; } body.big #say { display:flex; align-items:center; gap:8px; padding:4px 14px 5px; border-top:1px dashed var(--line2); font-size:20px; color:var(--green); }
+  body.big:not(.keys) #say { padding:0 6px 0 14px; } body.big:not(.keys) #say input { padding:11px 0 12px; }
+  #say button { display:none; font:inherit; color:var(--green); background:none; border:0; padding:8px 10px; cursor:pointer; } body.big:not(.keys) #say button { display:block; }
+  body.kb #bottom { padding-bottom:var(--kb, 0px); }
   #say input { flex:1; min-width:0; font:inherit; color:var(--fg); background:none; border:0; outline:0; caret-color:var(--green); user-select:text; -webkit-user-select:text; }
   #say input::placeholder { color:var(--dim); }
   #cursor { display:inline-block; width:6px; height:10px; background:var(--green); animation:blink 1s steps(2) infinite; vertical-align:-1px; }
@@ -268,7 +272,7 @@
   <div id="bottom">
   <div id="chips"></div>
   <div id="term"><div class="session">lax v0.4 — waiting for claude code…</div><div><span id="cursor"></span></div></div>
-  <form id="say"><span>›</span><input type="text" id="sayText" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="type to Lax" aria-label="type to Lax"></form>
+  <form id="say"><span>›</span><input type="text" id="sayText" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="type to Lax" aria-label="type to Lax"><button type="submit" aria-label="send">▶</button></form>
   <div id="status"></div>
   </div>
   <div id="life">
@@ -329,6 +333,6 @@
 <script src="heard.js?v=3"></script>
 <script src="chip.js?v=1"></script>
 <script src="body.js?v=1"></script>
-<script src="lax.js?v=67"></script>
+<script src="lax.js?v=68"></script>
 </body>
 </html>
