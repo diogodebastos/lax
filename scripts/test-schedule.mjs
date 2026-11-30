@@ -103,7 +103,34 @@ const runsLog = () => { try { return fs.readFileSync(path.join(HOME, 'runs.log')
   check('a QUIET answer → nothing spoken, nothing shown', bubbles() === quietBefore && !out.some((o) => o.say && /Watch the job boards/.test(o.say) && !/^Saved/.test(o.say)));
   check('…a line in the diary, and the run kept in its log', out.some((o) => o.line === '  Watch the job boards: nothing to report') && wr.said === '(quiet)' && /3 roles seen, none new/.test(fs.readFileSync(wr.log, 'utf8')));
   check('…and the job is told it may', /answer with the single word QUIET/.test(runsLog().pop().prompt));
-  s.tool({ action: 'remove', id: w.id }); clock = clockWas;
+  s.tool({ action: 'remove', id: w.id });
+  // A command job: one exact line, shown in the question, run with no Claude; it says its last line of output.
+  const before2 = runsLog().length;
+  const cr = s.tool({ title: 'Run the morning script', when: { time: '07:30' }, command: 'echo scanning; echo "2 roles need you."', cwd: PROJ, max_minutes: 120 });
+  const cq = out.filter((o) => o.type === 'bubble' && o.d.kind === 'question').pop();
+  check('a command job asks with the exact line, and says nothing is fenced', cr.ok && /by running this in edge-cava, as you, with nothing fenced off: echo scanning; echo "2 roles need you\." Save it\?$/.test(cq?.d.text), cq?.d.text);
+  s.hears('yes');
+  const cj = s.jobs().find((x) => x.title === 'Run the morning script');
+  check('…saved with its command and time limit, no tools', cj?.status === 'on' && cj.command && cj.minutes === 120 && !cj.tools && !cj.prompt);
+  clock = cj.next + 20e3; s.tick();
+  const csaid = await until(() => out.find((o) => o.type === 'bubble' && /^Run the morning script:/.test(o.d.text || '')));
+  check('at its time it runs the line, not Claude, and speaks the last line', csaid?.d.text === 'Run the morning script: 2 roles need you.' && runsLog().length === before2, csaid?.d.text);
+  await until(() => s.jobs().find((x) => x.id === cj.id)?.runs?.length);
+  check('…the whole output is in its log', /scanning\n2 roles need you\./.test(fs.readFileSync(s.jobs().find((x) => x.id === cj.id).runs[0].log, 'utf8')));
+  s.tool({ action: 'remove', id: cj.id });
+  s.tool({ title: 'Quiet script', when: { time: '07:40' }, command: 'echo found nothing; echo QUIET', cwd: PROJ }); s.hears('yes');
+  const qj = s.jobs().find((x) => x.title === 'Quiet script'); clock = qj.next + 20e3; s.tick();
+  await until(() => s.jobs().find((x) => x.id === qj.id)?.runs?.length);
+  check('a command whose last line is QUIET says nothing', !out.some((o) => o.type === 'bubble' && /^Quiet script:/.test(o.d.text || '')) && s.jobs().find((x) => x.id === qj.id).runs[0].said === '(quiet)');
+  s.tool({ action: 'remove', id: qj.id });
+  s.tool({ title: 'Failing script', when: { time: '07:50' }, command: 'echo oops >&2; exit 3', cwd: PROJ }); s.hears('yes');
+  const fj = s.jobs().find((x) => x.title === 'Failing script'); clock = fj.next + 20e3; s.tick();
+  const ferr = await until(() => out.find((o) => o.type === 'bubble' && o.d.kind === 'error' && /Failing script/.test(o.d.text || '')));
+  check('a command that fails says so, with its last error line', /couldn't finish Failing script: oops/.test(ferr?.d.text || ''), ferr?.d.text);
+  await until(() => s.jobs().find((x) => x.id === fj.id)?.runs?.length); s.tool({ action: 'remove', id: fj.id });
+  check('a command and a prompt together, or two lines, are refused', /not two of them/.test(s.tool({ title: 'x', when: { time: '09:00' }, command: 'ls', prompt: 'x', cwd: PROJ }).say)
+    && /one line/.test(s.tool({ title: 'x', when: { time: '09:00' }, command: 'ls\nrm x', cwd: PROJ }).say));
+  clock = clockWas;
 
   s.tool({ title: 'Call Rita', when: { in_minutes: 20 }, say: 'Time to call Rita.' });
   s.hears('no');
