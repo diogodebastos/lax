@@ -1,5 +1,8 @@
 // Sharing (lib/share.mjs): WhatsApp numbers and links, who "Rita" means, and picking one by voice.
-import { waNumber, waLink, contactChoices, pickOption, pressScript, sameName, chipIs } from '../lib/share.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { waNumber, waLink, contactChoices, pickOption, pressScript, sameName, chipIs, isSelfChat, myNumber, SAFE } from '../lib/share.mjs';
 
 let failed = 0;
 const check = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -10,6 +13,12 @@ check('numbers: +, 00 and local all become digits with the country code',
   ['351912345678', '351912345678', '351912345678', '447700900123']);
 check('link: spaces as %20, not +', waLink('351912345678', 'hi there & you'), 'whatsapp://send?phone=351912345678&text=hi%20there%20%26%20you');
 check('link without a contact', waLink(null, 'hi'), 'whatsapp://send?text=hi');
+// A note to yourself: only a chat titled "<name> (You)" is yours; anything else is somebody, and nothing is sent.
+check('your own chat is the one WhatsApp titles "(You)"', ['Diogo Bastos (You)', 'Diogo (Tu)', ' Ana (Você) '].map(isSelfChat), [true, true, true]);
+check('anyone else is not you', ['Rita', 'You', 'Thank You Team', 'Diogo Bastos', '(You) and Rita', ''].map(isSelfChat), [false, false, false, false, false, false]);
+{ const f = path.join(os.tmpdir(), `lax-me-${process.pid}.json`); fs.writeFileSync(f, '{"whatsapp": "+351 912 345 678"}');
+  check('your number comes from me.json, as digits; none without the file', [myNumber(f), myNumber(f + '.nope')], ['351912345678', null]); fs.rmSync(f); }
+check('self never asks; send still does', [SAFE.includes('self'), SAFE.includes('send')], [true, false]);
 
 const silva = { name: 'Rita Silva', nickname: '', phones: [{ value: '+351 911 111 111', label: 'mobile' }] };
 const costa = { name: 'Rita Costa', nickname: 'Ritalicious', phones: [{ value: '912 345 678', label: 'mobile' }, { value: '213 456 123', label: 'work' }] };

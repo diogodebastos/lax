@@ -64,6 +64,7 @@ for (const c of ['git push', 'rm -rf build', 'curl -X POST x', 'gh pr create', '
   assert.equal(grantKey('Bash', { command: c }), null, c);
 assert.equal(grantKey('mcp__claude_ai_Google_Calendar__create_event', {}), null, 'connected apps always ask');
 
+assert.equal(bashKind(`node ${SHARE} self "2 roles need you"`, REPO), 'local', 'a note to yourself does not ask');
 // A question on the phone (lib/ask.mjs) only asks: it runs without asking first. A look-alike elsewhere does not.
 const ASK = path.join(REPO, 'lib', 'ask.mjs');
 assert.equal(bashKind(`node ${ASK} "Send it?" --options "Send it|Skip"`, REPO), 'local');
