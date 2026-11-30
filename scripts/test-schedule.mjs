@@ -106,9 +106,9 @@ const runsLog = () => { try { return fs.readFileSync(path.join(HOME, 'runs.log')
   s.tool({ action: 'remove', id: w.id });
   // A command job: one exact line, shown in the question, run with no Claude; it says its last line of output.
   const before2 = runsLog().length;
-  const cr = s.tool({ title: 'Run the morning script', when: { time: '07:30' }, command: 'echo scanning; echo "2 roles need you."', cwd: PROJ, max_minutes: 120 });
+  const cr = s.tool({ title: 'Run the morning script', when: { time: '07:30' }, command: 'echo scanning; echo "2 roles need you"', cwd: PROJ, max_minutes: 120 });
   const cq = out.filter((o) => o.type === 'bubble' && o.d.kind === 'question').pop();
-  check('a command job asks with the exact line, and says nothing is fenced', cr.ok && /by running this in edge-cava, as you, with nothing fenced off: echo scanning; echo "2 roles need you\." Save it\?$/.test(cq?.d.text), cq?.d.text);
+  check('a command job asks with the exact line, and says nothing is fenced', cr.ok && /by running this in edge-cava, as you, with nothing fenced off: echo scanning; echo "2 roles need you" Save it\?$/.test(cq?.d.text), cq?.d.text);
   s.hears('yes');
   const cj = s.jobs().find((x) => x.title === 'Run the morning script');
   check('…saved with its command and time limit, no tools', cj?.status === 'on' && cj.command && cj.minutes === 120 && !cj.tools && !cj.prompt);
@@ -116,7 +116,7 @@ const runsLog = () => { try { return fs.readFileSync(path.join(HOME, 'runs.log')
   const csaid = await until(() => out.find((o) => o.type === 'bubble' && /^Run the morning script:/.test(o.d.text || '')));
   check('at its time it runs the line, not Claude, and speaks the last line', csaid?.d.text === 'Run the morning script: 2 roles need you.' && runsLog().length === before2, csaid?.d.text);
   await until(() => s.jobs().find((x) => x.id === cj.id)?.runs?.length);
-  check('…the whole output is in its log', /scanning\n2 roles need you\./.test(fs.readFileSync(s.jobs().find((x) => x.id === cj.id).runs[0].log, 'utf8')));
+  check('…the whole output is in its log', /scanning\n2 roles need you/.test(fs.readFileSync(s.jobs().find((x) => x.id === cj.id).runs[0].log, 'utf8')));
   s.tool({ action: 'remove', id: cj.id });
   s.tool({ title: 'Quiet script', when: { time: '07:40' }, command: 'echo found nothing; echo QUIET', cwd: PROJ }); s.hears('yes');
   const qj = s.jobs().find((x) => x.title === 'Quiet script'); clock = qj.next + 20e3; s.tick();
