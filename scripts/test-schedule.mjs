@@ -19,7 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) { const v = fn(); if (v) return v; } return fn(); };
 
 process.env.LAX_HOME = HOME; delete process.env.LAX_DATA;
-const { parseWhen, nextRun, describeWhen, createSchedule, MISSED_MS } = await import('../lib/schedule.mjs');
+const { parseWhen, nextRun, describeWhen, createSchedule, MISSED_MS, isQuiet } = await import('../lib/schedule.mjs');
 
 // ---------- when ----------
 const at = (s) => new Date(s).getTime(); // local time
@@ -60,7 +60,7 @@ fs.writeFileSync(FAKE, `#!${process.execPath}
 import fs from 'node:fs';
 const prompt = process.argv[process.argv.indexOf('-p') + 1] || '';
 fs.appendFileSync(${JSON.stringify(path.join(HOME, 'runs.log'))}, JSON.stringify({ prompt, cwd: process.cwd(), job: process.env.LAX_JOB, tools: process.env.LAX_JOB_TOOLS, dir: process.env.LAX_JOB_DIR }) + '\\n');
-console.log(JSON.stringify({ result: /fail/.test(prompt) ? '' : 'Two PRs are open. #31 waits for your review; #32 is a draft.', is_error: /fail/.test(prompt) }));
+console.log(JSON.stringify({ result: /fail/.test(prompt) ? '' : /Watch the job boards/.test(prompt) ? 'QUIET\\n3 roles seen, none new.' : 'Two PRs are open. #31 waits for your review; #32 is a draft.', is_error: /fail/.test(prompt) }));
 `, { mode: 0o755 });
 const runsLog = () => { try { return fs.readFileSync(path.join(HOME, 'runs.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
 {
@@ -92,6 +92,18 @@ const runsLog = () => { try { return fs.readFileSync(path.join(HOME, 'runs.log')
   check('a run missed by a night (the Mac asleep) is skipped, not run late', runsLog().length === before && out.some((o) => /skipped Brief you on open PRs/.test(o.line || ''))
     && s.jobs()[0].next === at('2026-10-16T08:30'));
   check('(missed means over 12 hours)', MISSED_MS === 12 * 3600e3);
+  // A job with nothing to report answers QUIET: logged, a line in the diary, nothing spoken or shown.
+  check('QUIET alone on the first line asks for silence', isQuiet('QUIET') && isQuiet(' QUIET.\n3 roles seen') && !isQuiet('Quiet day: two PRs merged.') && !isQuiet('QUIETLY done') && !isQuiet(''));
+  s.tool({ title: 'Watch the job boards', when: { time: '07:00' }, prompt: 'Watch the job boards and tell me only if something is new.', cwd: PROJ });
+  s.hears('yes');
+  const w = s.jobs().find((x) => x.title === 'Watch the job boards'), bubbles = () => out.filter((o) => o.type === 'bubble' && /Watch the job boards/.test(o.d.text || '') && o.d.kind !== 'question').length;
+  const quietBefore = bubbles(), clockWas = clock; clock = w.next + 20e3; s.tick();
+  await until(() => s.jobs().find((x) => x.id === w.id)?.runs?.length);
+  const wr = s.jobs().find((x) => x.id === w.id).runs[0];
+  check('a QUIET answer → nothing spoken, nothing shown', bubbles() === quietBefore && !out.some((o) => o.say && /Watch the job boards/.test(o.say) && !/^Saved/.test(o.say)));
+  check('…a line in the diary, and the run kept in its log', out.some((o) => o.line === '  Watch the job boards: nothing to report') && wr.said === '(quiet)' && /3 roles seen, none new/.test(fs.readFileSync(wr.log, 'utf8')));
+  check('…and the job is told it may', /answer with the single word QUIET/.test(runsLog().pop().prompt));
+  s.tool({ action: 'remove', id: w.id }); clock = clockWas;
 
   s.tool({ title: 'Call Rita', when: { in_minutes: 20 }, say: 'Time to call Rita.' });
   s.hears('no');
