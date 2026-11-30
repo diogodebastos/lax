@@ -14,12 +14,13 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { HOME, CONSENT } from '../lib/paths.mjs';
 import { ACTIONS, screenMode } from '../lib/actions.mjs';
+import { laxArgs } from '../lib/args.mjs';
 
 // `lax watch`: follow what Lax sees, in this terminal (bin/lax-watch.mjs). Nothing else starts.
 if (process.argv[2] === 'watch') { process.argv.splice(2, 1); await import('./lax-watch.mjs'); } // runs until ctrl-c
 
 const CLAUDE = process.env.LAX_CLAUDE || 'claude';
-const args = ['--dangerously-load-development-channels', 'server:lax', ...process.argv.slice(2)];
+const args = laxArgs(process.argv.slice(2)); // `lax 'a prompt'` works: see lib/args.mjs
 const env = { ...process.env };
 delete env.CLAUDE_CODE_ENTRYPOINT; // a terminal opened by the desktop app (/lax) would label the tab ·mac
 

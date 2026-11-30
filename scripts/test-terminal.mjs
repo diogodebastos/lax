@@ -1,6 +1,15 @@
 // lib/terminal.mjs: the AppleScript each terminal app gets, and the "open on mac" phrase.
 import assert from 'node:assert/strict';
 import { terminalScript, ON_MAC, closeTarget } from '../lib/terminal.mjs';
+import { laxArgs, CHANNEL } from '../lib/args.mjs';
+
+// `lax 'a prompt'`: the channel flag takes a list, so the prompt must come after `--` or Claude Code reads it as a channel.
+assert.deepEqual(laxArgs([]), CHANNEL);
+assert.deepEqual(laxArgs(['/hunt']), [...CHANNEL, '--', '/hunt']);
+assert.deepEqual(laxArgs(['fix the tests', '--model', 'opus']), [...CHANNEL, '--', 'fix the tests', '--model', 'opus']);
+assert.deepEqual(laxArgs(['--resume', 'abc']), [...CHANNEL, '--resume', 'abc'], 'options end the list themselves');
+assert.deepEqual(laxArgs(['--', '/hunt']), [...CHANNEL, '--', '/hunt'], 'already separated: unchanged');
+
 
 const cwd = "/Users/me/it's here", cmd = `exec claude --resume abc --add-dir '/Users/me/REPOS'`;
 const g = terminalScript('Ghostty', cwd, cmd);
