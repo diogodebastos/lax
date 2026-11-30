@@ -122,8 +122,16 @@ try {
   if (ev === 'SessionStart' || ev === 'UserPromptSubmit' || ev === 'Stop') input.lax_session_pid = claudePid();
   await post('/api/hook', input, 400).catch(() => {});
 
-  // Interactive sessions: offer the permission prompt on the phone first.
-  if (ev === 'PermissionRequest') {
+  // Interactive sessions: offer the permission prompt on the phone first. Only where your answer decides it:
+  //  - a headless run that isn't Lax's own (claude -p from a script, the Agent SDK) has nobody at a terminal. Claude Code
+  //    still fires this hook there, then denies what the run's allow-list doesn't cover and carries on. Asking you would
+  //    hold the run for the whole wait, for a prompt that was never going to be shown. (A script that does want to
+  //    ask you uses lib/ask.mjs.)
+  //  - "don't ask" mode denies without asking, by definition.
+  // In the other modes (auto, accept edits, bypass) Claude Code decides what it can by itself and never gets here;
+  // when it does, it is showing its own dialog and waiting for you. Say nothing: Claude Code decides.
+  const nobodyToAsk = (entry.startsWith('sdk') && process.env.LAX_VOICE !== '1') || input.permission_mode === 'dontAsk';
+  if (ev === 'PermissionRequest' && !nobodyToAsk) {
     // Which session is this? If it has a live lax channel, the channel relays tool approvals instead.
     const { decision, answers } = await post('/api/ask', { ...input, lax_session_pid: claudePid() }, ASK_MS);
     // A question answered on the phone: allow the tool with the answers filled in, as the terminal UI would.
