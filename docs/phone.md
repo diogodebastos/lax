@@ -2,6 +2,16 @@
 
 Pairing, the layouts for each screen, hearing you, and the Life menu. Back to the [README](../README.md).
 
+## In a browser on the Mac
+
+When the phone isn't next to you, `lax open` (or `npm run open` in the repo) opens the same page in your browser, already paired. It is the "open Lax" link on `http://localhost:7777/pair`; the link carries Lax's token, so the command hands it to the browser and never prints it.
+
+- **Questions and approvals** show there as on the phone, with the same buttons: answer in either place and the other clears. The tab's title counts what's waiting, `(1) Lax`. An open tab counts as you being reachable, so a scheduled job that asks will wait for it; close the tab when you leave the Mac without the phone.
+- **Typing**: a line under the terminal. Start typing, Enter sends, to Lax or to the session whose tab is open. On a question, **✎ other** takes the answer you type (Esc cancels).
+- **Voice**: hold space, or click Lax (Chrome or Safari; Firefox and Brave have no speech recognition, so they type). It is the browser's own recognition, not Whisper on the Mac, which only the app records for.
+- **Sound**: click "wake" once after opening, or the browser keeps Lax silent. It speaks with one of the Mac's voices.
+- The app's extras aren't there: the link that stays up with the screen off, approvals that wake the phone, vibration.
+
 ## Phone
 
 1. Open `http://localhost:7777/pair` on the Mac and scan the QR code with the phone. Open it in **Chrome**; Brave has no speech recognition.
