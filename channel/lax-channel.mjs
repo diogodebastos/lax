@@ -121,6 +121,8 @@ const SCHEDULE = {
         properties: { time: { type: 'string' }, days: {}, date: { type: 'string' }, in_minutes: { type: 'number' } } },
       prompt: { type: 'string', description: 'add, a job: the full instructions for each run, self-contained (it starts with no conversation)' },
       say: { type: 'string', description: 'add, a reminder instead of a job: what Lax says at that time' },
+      command: { type: 'string', description: 'add, instead of a prompt: ONE exact shell line to run at that time, with no Claude (a script that does its own work: "node scripts/morning.mjs"). ' +
+        'It runs as the user with nothing fenced off, so the "save it?" shows the line itself. What it says on the phone is its last line of output; a last line of QUIET says nothing. max_minutes up to 240.' },
       cwd: { type: 'string', description: 'add, a job: the folder it runs in (a repo for PRs); default the user\'s projects folder' },
       tools: { type: 'array', items: { type: 'string', enum: ['web', 'edit', 'run'] }, description: 'add, a job: what it may do beyond reading ' +
         '(always allowed: files, searches, read-only commands like gh pr list, Lax\'s memory). Default ["web"]. Anything else asks on the phone.' },
