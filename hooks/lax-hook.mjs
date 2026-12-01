@@ -83,6 +83,18 @@ if (process.env.LAX_RECALL === '1') {
   process.exit(0);
 }
 
+// A Claude started by a command job's own script (a script that runs `claude -p` itself): the line you approved runs
+// as it is, so what it starts keeps its own allow-list and permission mode; the fence below is for prompt jobs, whose
+// tools you chose. Lax's secrets and database stay off limits. Not a session of yours: no tab, no XP, nothing asked.
+if (process.env.LAX_JOB && process.env.LAX_JOB_COMMAND === '1') {
+  if (ev === 'PreToolUse') {
+    const ti = input.tool_input || {}, f = ti.file_path || ti.path || ti.notebook_path || '', abs = f && path.resolve(input.cwd || process.cwd(), f);
+    const secret = (abs && ((abs + path.sep).startsWith(path.resolve(SECRETS) + path.sep) || abs === DB)) || [SECRETS, DB, '.lax/secrets', 'life.db'].some((p) => String(ti.command || '').includes(p));
+    if (secret) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Lax\'s secrets and database are never touched.' } }));
+  }
+  process.exit(0);
+}
+
 // A job you scheduled (lib/schedule.mjs): it may do what you said it may (LAX_JOB_TOOLS: read, web, edit in its folder,
 // run local commands), never touch Lax's secrets or database, and anything else asks you on the phone. Not a session
 // of yours: no tab, no XP.
