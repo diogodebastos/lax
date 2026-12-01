@@ -35,6 +35,17 @@ The app records you itself and feeds the same audio to Android's recognizer (And
 - The phone's words go as they are if Whisper isn't up, fails or takes over 10 s.
 - Free, and nothing leaves the Mac. `npm run whisper` builds it into `~/.lax-tools` (no Homebrew), then restart Lax. It runs next to Lax on port 7778, kept loaded (~600 MB, 1.5-2.5 s for a short message on an Intel Mac). `LAX_WHISPER_BIN` / `LAX_WHISPER_MODEL` point elsewhere.
 
+### Speaking: an ElevenLabs voice (optional)
+
+Lax speaks with the device's own text-to-speech. With an [ElevenLabs](https://elevenlabs.io) key on the Mac it can speak with an ElevenLabs voice instead: the page asks the Mac for each sentence as audio and plays it (`lib/eleven.mjs`, `POST /api/speak`).
+
+- Put the key in `~/.lax/secrets/env.json` as `ELEVENLABS_API_KEY` and restart Lax. The key stays on the Mac; the phone never sees it. `ELEVENLABS_VOICE_ID` picks the voice and `ELEVENLABS_MODEL` the model (default `eleven_flash_v2_5`, the low-latency one, which follows Lax's language setting).
+- Then switch on **ElevenLabs voice** in the Life menu, under voice. The switch only shows when the Mac has a key.
+- The device's voice still speaks whenever no audio comes back: no key, no network, ElevenLabs says no, or it takes over 6 s. Lax is never left mute.
+- Only the start of a long answer is spoken (600 characters, cut at a sentence end), and short lines Lax repeats are kept as audio so they are not paid for twice.
+- Not through the sealed relay yet: there, the device's voice is used, so what Lax says does not cross the relay in the clear.
+- What Lax says is sent to ElevenLabs as text. Leave the switch off for anything you would not send to a third party.
+
 ## Bodies
 
 One URL. The layout follows the screen, and `?layout=wide|tall|big` forces one:
