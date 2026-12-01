@@ -34,6 +34,7 @@ import { claudeAlive } from './lib/claude-pid.mjs';
 import { createArchive } from './lib/archive.mjs';
 import { recall } from './lib/recall.mjs';
 import * as whisper from './lib/whisper.mjs';
+import * as eleven from './lib/eleven.mjs';
 import { createPublicMind, placesOf, lastCommitFiles, filesIn } from './lib/public-mind.mjs';
 import { startRelay } from './lib/relay.mjs';
 import { once } from './lib/once.mjs';
@@ -106,7 +107,7 @@ syncMindName(settings.name);
 function updateSettings(b) {
   const clean = {};
   if (typeof b.name === 'string' && b.name.trim()) clean.name = b.name.trim().slice(0, 12);
-  for (const k of ['voice', 'sounds', 'speakDone', 'captions', 'phoneApprovals', 'learns', 'speciesPick']) if (typeof b[k] === 'boolean') clean[k] = b[k];
+  for (const k of ['voice', 'sounds', 'speakDone', 'captions', 'phoneApprovals', 'learns', 'speciesPick', 'eleven']) if (typeof b[k] === 'boolean') clean[k] = b[k];
   const o = b.speciesOverride;
   if (o === null) clean.speciesOverride = null;
   else if (o && o.id === 'plain' && /^#[0-9a-f]{6}$/i.test(o.color || '')) clean.speciesOverride = { id: 'plain', color: o.color, branch: null, rare: false };
@@ -387,7 +388,7 @@ function sessionList() {
   const cutoff = Date.now() - SESSION_QUIET;
   return [...sessions.entries()].filter(([id, s]) => (s.pid || s.ts > cutoff) && !resting(s) && !laxOwn(id)).map(([id, s]) => ({ id, ...s }));
 }
-const stateMsg = () => ({ pet: petView(), sessions: sessionList(), voiceBusy: !!voiceRun, thinking: !!channelWait, settings, budget: budget.view(),
+const stateMsg = () => ({ elevenReady: eleven.ready(), pet: petView(), sessions: sessionList(), voiceBusy: !!voiceRun, thinking: !!channelWait, settings, budget: budget.view(),
   channels: channelList(), voiceTarget, usage, vocab: vocabNow(), whisper: whisper.running(), ways: ways?.view() || null });
 // What the phone listens for and fixes (lib/vocab.mjs): the names your words may contain, and misheard → meant.
 function vocabNow() {
@@ -1249,6 +1250,12 @@ http.createServer(async (req, res) => {
       voiceTarget = b.target === 'auto' || channels.has(b.target) ? b.target : 'background'; pushState();
       return json(res, { ok: true, voiceTarget });
     case '/api/action': return json(res, { ok: quickAction(String(b.cid || ''), voiceAction(b.action)) });
+    case '/api/speak': { // a sentence as audio in an ElevenLabs voice (lib/eleven.mjs); 204: speak with the device's own voice
+      const audio = settings.eleven ? await eleven.speak(String(b.text || ''), { lang: b.lang }) : null;
+      if (!audio) { res.writeHead(204); return res.end(); }
+      res.writeHead(200, { 'content-type': 'audio/mpeg', 'content-length': audio.length, 'cache-control': 'no-store' });
+      return res.end(audio);
+    }
     case '/api/hear': { // what the phone recorded while you talked, written down by Whisper (null: the phone's own words go)
       const pcm = Buffer.from(String(b.audio || ''), 'base64').subarray(0, 16000 * 2 * 120); // two minutes at most
       if (voiceAction(String(b.phone || ''))) return json(res, { ok: false, text: null }); // "clear", "compact": the phone got it, and it's quicker

@@ -144,7 +144,7 @@ function applyLook() {
 let pet = { name: 'Lax', level: 1, stage: 'sprout', traits: [], mood: 'happy', xp: 0, prevXp: 0, nextXp: 10 };
 // A trait it earned, unless you switched it off in the Life menu.
 const wears = (t) => pet.traits.includes(t) && !settings.hideTraits?.includes(t);
-let sessions = [], voiceBusy = false, thinking = false, lastWork = 0, channels = [], voiceTarget = 'background', usage = null, budget = null;
+let sessions = [], voiceBusy = false, thinking = false, lastWork = 0, channels = [], voiceTarget = 'background', usage = null, budget = null, elevenReady = false;
 // The Mac is asleep or off (no link): Lax sleeps too. ASLEEP = the app's offline copy of this page (no Mac at all).
 const ASLEEP = qs.has('asleep'); let macAsleep = ASLEEP;
 // Through the relay, a sleeping Mac is its "Mac asleep" (JSON), and what you say is held for it: you can still talk.
@@ -655,8 +655,31 @@ function pickVoice() {
     || vs.find((v) => tag(v).toLowerCase() === l.toLowerCase()) || vs.find((v) => tag(v).toLowerCase().startsWith(base)) || vs[0];
 }
 if (!NATIVE && 'speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+// An ElevenLabs voice, when the Mac has a key and you switched it on (lib/eleven.mjs): the Mac sends the sentence as
+// audio and the page plays it. No audio back (no key, no network, too slow), or the page may not play sound by itself:
+// the device's own voice says it, as before. Not through the sealed relay: what Lax says would cross it in the clear.
+let elevenAudio = null, elevenTurn = 0;
+function hushEleven() { elevenTurn++; if (elevenAudio) { elevenAudio.pause(); elevenAudio = null; speaking = false; } }
+async function speakEleven(text) {
+  const turn = ++elevenTurn;
+  const r = await fetch('/api/speak', { method: 'POST', headers: { 'content-type': 'application/json', 'x-lax-token': TOKEN, 'x-lax-once': onceId() },
+    body: JSON.stringify({ text, lang: speakLang() }), signal: AbortSignal.timeout(7000) });
+  if (r.status !== 200) return false;
+  const blob = await r.blob();
+  if (turn !== elevenTurn) return true; // hushed, or something newer to say, while it was on its way
+  const a = new Audio(URL.createObjectURL(blob)); elevenAudio = a;
+  a.onplaying = () => { speaking = true; };
+  a.onended = a.onerror = () => { URL.revokeObjectURL(a.src); if (elevenAudio === a) { elevenAudio = null; speaking = false; } };
+  await a.play();
+  return true;
+}
 function speak(text) {
   if (!text || !settings.voice) return;
+  hushEleven();
+  if (settings.eleven && elevenReady && !SEAL && !DEMO) { speakEleven(text).then((ok) => ok || speakDevice(text)).catch(() => { hushEleven(); speakDevice(text); }); return; }
+  speakDevice(text);
+}
+function speakDevice(text) {
   if (NATIVE) return NATIVE.speakIn ? NATIVE.speakIn(text, settings.pitch, speakLang()) : NATIVE.speak(text, settings.pitch);
   if (!('speechSynthesis' in window)) return;
   speechSynthesis.cancel(); if (!voice || !voice.lang.replace('_', '-').toLowerCase().startsWith(speakLang().split('-')[0])) pickVoice();
@@ -707,7 +730,7 @@ function beginListening(m) {
   if (voiceBroken) return typeInstead();
   said = ''; heard = ''; releasing = false; talkMode = m; listening = true; playTune('listen');
   if (m === 'hold') buzz([30]);
-  NATIVE ? NATIVE.hush() : speechSynthesis.cancel();
+  hushEleven(); NATIVE ? NATIVE.hush() : speechSynthesis.cancel();
   diag('talk-' + m, { native: !!NATIVE }); showHeard(); listenStretch();
 }
 const raw = () => [said, heard].filter(Boolean).join(' ').trim();
@@ -866,7 +889,7 @@ sayEl.addEventListener('submit', (e) => {
   if (!h && voiceBusy) return showBubble({ id: 'busy', kind: 'reply', text: 'Still working on the last one…' }); // your words stay on the line
   if (!h && macAsleep && !relayHolds) return showBubble({ id: 'asleep', kind: 'reply', text: 'Zzz… I\'m asleep right now. I\'ll wake up on my own.' });
   if (listening || hearing) cancelListening(); // typed while the mic was open: the typed words win
-  answerHook = null; sayText.value = ''; NATIVE ? NATIVE.hush() : window.speechSynthesis?.cancel();
+  answerHook = null; sayText.value = ''; hushEleven(); NATIVE ? NATIVE.hush() : window.speechSynthesis?.cancel();
   if (!KEYS) sayText.blur(); // the phone's keyboard goes away with what you sent
   if (h) h(text); else send(text);
 });
@@ -983,7 +1006,7 @@ wakeEl.addEventListener('click', async () => {
 });
 
 // ---------- live link ----------
-function applyState(s) { pet = s.pet; if (s.pet.hatched === false) shell = true; else if (shell && !hatchAt) hatch(); sessions = s.sessions; voiceBusy = s.voiceBusy; thinking = !!s.thinking; channels = s.channels || []; voiceTarget = s.voiceTarget || 'auto'; usage = s.usage || null; budget = s.budget || null; if (s.vocab) vocab = s.vocab; whisperOn = !!s.whisper; if (s.ways !== undefined) gotWays(s.ways); updateHint(); if (s.settings) settings = s.settings; applyLook(); renderHud(); if (lifeEl.classList.contains('open')) renderLife(); }
+function applyState(s) { elevenReady = !!s.elevenReady; pet = s.pet; if (s.pet.hatched === false) shell = true; else if (shell && !hatchAt) hatch(); sessions = s.sessions; voiceBusy = s.voiceBusy; thinking = !!s.thinking; channels = s.channels || []; voiceTarget = s.voiceTarget || 'auto'; usage = s.usage || null; budget = s.budget || null; if (s.vocab) vocab = s.vocab; whisperOn = !!s.whisper; if (s.ways !== undefined) gotWays(s.ways); updateHint(); if (s.settings) settings = s.settings; applyLook(); renderHud(); if (lifeEl.classList.contains('open')) renderLife(); }
 // Remember how Lax looks, so the app's offline page can show the same Lax asleep. In the browser, the last state and
 // the last 150 lines, so a reload while the Mac can't answer (the page then comes from sw.js) shows the same.
 const remember = () => { try { NATIVE?.remember(JSON.stringify({ pet, settings })); } catch {} };
@@ -1184,6 +1207,7 @@ function renderLife() {
   $('#sTraits').innerHTML = (pet.traits || []).map((t) => `<label>${t} <button class="tog${wears(t) ? ' on' : ''}" data-t="${t}"></button></label>`).join('')
     || `<label><span style="color:var(--dim)">none yet${pet.level < 10 ? ' (from level 10)' : ''}</span></label>`;
   lifeEl.querySelectorAll('.tog[data-k]').forEach((t) => t.classList.toggle('on', !!settings[t.dataset.k]));
+  $('#sEleven').hidden = !elevenReady; // only offered when the Mac has an ElevenLabs key
   $('#sWait').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.v === settings.askTimeout));
   $('#sListen').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === (settings.listen || 'phone')));
   $('#sBudget').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === (settings.budget || 'light')));
