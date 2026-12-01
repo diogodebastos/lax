@@ -51,6 +51,12 @@ check('…edits only in its folder, if you said so', hook({ LAX_JOB_TOOLS: 'read
   && hook({ LAX_JOB_TOOLS: 'read,edit' }, { tool_name: 'Edit', tool_input: { file_path: path.join(HOME, 'other.md') } }) === 'deny'
   && hook({ LAX_JOB_TOOLS: 'read' }, { tool_name: 'Write', tool_input: { file_path: path.join(PROJ, 'notes.md') } }) === 'deny');
 check('…anything else asks the phone (unreachable here: no)', hook({ LAX_JOB_TOOLS: 'read,web,edit,run' }, { tool_name: 'Bash', tool_input: { command: 'git push' } }) === 'deny');
+check('a Claude started by a command job\'s script is not fenced (its own allow-list decides), but never touches the secrets',
+  hook({ LAX_JOB_COMMAND: '1' }, { tool_name: 'Write', tool_input: { file_path: path.join(HOME, 'other.md') } }) === undefined
+  && hook({ LAX_JOB_COMMAND: '1' }, { tool_name: 'WebFetch', tool_input: { url: 'x' } }) === undefined
+  && hook({ LAX_JOB_COMMAND: '1' }, { tool_name: 'Read', tool_input: { file_path: path.join(HOME, 'secrets', 'token') } }) === 'deny'
+  && hook({ LAX_JOB_COMMAND: '1' }, { tool_name: 'Bash', tool_input: { command: 'cat .lax/secrets/token' } }) === 'deny'
+  && hook({}, { tool_name: 'Write', tool_input: { file_path: path.join(HOME, 'other.md') } }) === 'deny');
 check('the voice assistant calls `schedule` without asking (the tool asks "save it?" itself)', hook({ LAX_JOB: '', LAX_VOICE: '1' }, { tool_name: 'mcp__lax__schedule', tool_input: {} }) === 'allow');
 check('…and never Lax\'s secrets', hook({}, { tool_name: 'Read', tool_input: { file_path: path.join(HOME, 'secrets', 'token') } }) === 'deny');
 
